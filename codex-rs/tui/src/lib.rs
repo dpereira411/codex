@@ -7,7 +7,7 @@ use additional_dirs::add_dir_warning_message;
 use app::App;
 pub use app::AppExitInfo;
 pub use app::ExitReason;
-use codex_cloud_requirements::cloud_requirements_loader;
+use codex_cloud_requirements::cloud_requirements_loader_for_storage;
 use codex_core::AuthManager;
 use codex_core::CodexAuth;
 use codex_core::INTERACTIVE_SESSION_SOURCES;
@@ -358,19 +358,16 @@ pub async fn run_main(
         tracing::warn!(error = %err, "failed to run personality migration");
     }
 
-    let cloud_auth_manager = AuthManager::shared(
-        codex_home.to_path_buf(),
-        /*enable_codex_api_key_env*/ false,
-        config_toml.cli_auth_credentials_store.unwrap_or_default(),
-    );
     let chatgpt_base_url = config_toml
         .chatgpt_base_url
         .clone()
         .unwrap_or_else(|| "https://chatgpt.com/backend-api/".to_string());
-    let cloud_requirements = cloud_requirements_loader(
-        cloud_auth_manager,
-        chatgpt_base_url,
+    let cloud_requirements = cloud_requirements_loader_for_storage(
         codex_home.to_path_buf(),
+        cli.auth_json.clone(),
+        /*enable_codex_api_key_env*/ false,
+        config_toml.cli_auth_credentials_store.unwrap_or_default(),
+        chatgpt_base_url,
     );
 
     let model_provider_override = if cli.oss {
@@ -422,6 +419,7 @@ pub async fn run_main(
         codex_linux_sandbox_exe: arg0_paths.codex_linux_sandbox_exe.clone(),
         main_execve_wrapper_exe: arg0_paths.main_execve_wrapper_exe.clone(),
         show_raw_agent_reasoning: cli.oss.then_some(true),
+        cli_auth_json_path: cli.auth_json.clone(),
         additional_writable_roots: additional_dirs,
         ..Default::default()
     };
@@ -460,6 +458,7 @@ pub async fn run_main(
     #[allow(clippy::print_stderr)]
     if let Err(err) = enforce_login_restrictions(&AuthConfig {
         codex_home: config.codex_home.clone(),
+        auth_json_path: config.cli_auth_json_path.clone(),
         auth_credentials_store_mode: config.cli_auth_credentials_store_mode,
         forced_login_method: config.forced_login_method,
         forced_chatgpt_workspace_id: config.forced_chatgpt_workspace_id.clone(),
@@ -680,10 +679,12 @@ async fn run_ratatui_app(
         // rebuild config. This avoids missing newly available cloud requirements due to login
         // status detection edge cases.
         if show_login_screen {
-            cloud_requirements = cloud_requirements_loader(
-                auth_manager.clone(),
-                initial_config.chatgpt_base_url.clone(),
+            cloud_requirements = cloud_requirements_loader_for_storage(
                 initial_config.codex_home.clone(),
+                initial_config.cli_auth_json_path.clone(),
+                /*enable_codex_api_key_env*/ false,
+                initial_config.cli_auth_credentials_store_mode,
+                initial_config.chatgpt_base_url.clone(),
             );
         }
 

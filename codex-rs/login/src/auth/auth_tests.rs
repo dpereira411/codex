@@ -83,6 +83,66 @@ fn missing_auth_json_returns_none() {
     assert_eq!(auth, None);
 }
 
+#[test]
+fn from_auth_json_file_loads_explicit_auth_json() {
+    let codex_home = tempdir().unwrap();
+    write_auth_file(
+        AuthFileParams {
+            openai_api_key: None,
+            chatgpt_plan_type: Some("pro".to_string()),
+            chatgpt_account_id: Some("acc-123".to_string()),
+        },
+        codex_home.path(),
+    )
+    .expect("failed to write auth file");
+
+    let auth = CodexAuth::from_auth_json_file(&codex_home.path().join("auth.json"))
+        .expect("auth.json should load");
+
+    assert!(auth.is_chatgpt_auth());
+    assert_eq!(
+        auth.get_token_data()
+            .expect("token data should load")
+            .id_token
+            .chatgpt_account_id
+            .as_deref(),
+        Some("acc-123")
+    );
+}
+
+#[test]
+fn auth_manager_can_load_auth_json_outside_codex_home() {
+    let codex_home = tempdir().unwrap();
+    let auth_dir = tempdir().unwrap();
+    let auth_json = auth_dir.path().join("auth.json");
+    write_auth_file(
+        AuthFileParams {
+            openai_api_key: None,
+            chatgpt_plan_type: Some("pro".to_string()),
+            chatgpt_account_id: Some("acc-outside".to_string()),
+        },
+        auth_dir.path(),
+    )
+    .expect("failed to write auth file");
+
+    let manager = AuthManager::new_with_auth_json_path(
+        codex_home.path().to_path_buf(),
+        Some(auth_json),
+        /*enable_codex_api_key_env*/ false,
+        AuthCredentialsStoreMode::File,
+    );
+
+    let auth = manager.auth_cached().expect("auth should load");
+    assert_eq!(
+        auth.get_token_data()
+            .expect("token data should load")
+            .id_token
+            .chatgpt_account_id
+            .as_deref(),
+        Some("acc-outside")
+    );
+}
+
 #[tokio::test]
 #[serial(codex_api_key)]
 async fn pro_account_with_no_api_key_uses_chatgpt_auth() {
@@ -97,9 +157,14 @@ async fn pro_account_with_no_api_key_uses_chatgpt_auth() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(codex_home.path(), false, AuthCredentialsStoreMode::File)
-        .unwrap()
-        .unwrap();
+    let auth = super::load_auth(
+        codex_home.path(),
+        false,
+        AuthCredentialsStoreMode::File,
+        None,
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(None, auth.api_key());
     assert_eq!(crate::AuthMode::Chatgpt, auth.auth_mode());
     assert_eq!(auth.get_chatgpt_user_id().as_deref(), Some("user-12345"));
@@ -144,7 +209,7 @@ async fn loads_api_key_from_auth_json() {
     )
     .unwrap();
 
-    let auth = super::load_auth(dir.path(), false, AuthCredentialsStoreMode::File)
+    let auth = super::load_auth(dir.path(), false, AuthCredentialsStoreMode::File, None)
         .unwrap()
         .unwrap();
     assert_eq!(auth.auth_mode(), crate::AuthMode::ApiKey);
@@ -210,9 +275,14 @@ fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(codex_home.path(), false, AuthCredentialsStoreMode::File)
-        .expect("load auth")
-        .expect("auth available");
+    let auth = super::load_auth(
+        codex_home.path(),
+        false,
+        AuthCredentialsStoreMode::File,
+        None,
+    )
+    .expect("load auth")
+    .expect("auth available");
     let mut updated_auth_dot_json = auth
         .get_current_auth_json()
         .expect("AuthDotJson should exist");
@@ -226,6 +296,7 @@ fn refresh_failure_is_scoped_to_the_matching_auth_snapshot() {
         codex_home.path(),
         updated_auth_dot_json,
         AuthCredentialsStoreMode::File,
+        /*auth_json_path*/ None,
     )
     .expect("updated auth should parse");
 
@@ -304,6 +375,7 @@ async fn build_config(
 ) -> AuthConfig {
     AuthConfig {
         codex_home: codex_home.to_path_buf(),
+        auth_json_path: None,
         auth_credentials_store_mode: AuthCredentialsStoreMode::File,
         forced_login_method,
         forced_chatgpt_workspace_id,
@@ -451,9 +523,14 @@ fn plan_type_maps_known_plan() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(codex_home.path(), false, AuthCredentialsStoreMode::File)
-        .expect("load auth")
-        .expect("auth available");
+    let auth = super::load_auth(
+        codex_home.path(),
+        false,
+        AuthCredentialsStoreMode::File,
+        None,
+    )
+    .expect("load auth")
+    .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Pro));
 }
@@ -471,9 +548,14 @@ fn plan_type_maps_unknown_to_unknown() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(codex_home.path(), false, AuthCredentialsStoreMode::File)
-        .expect("load auth")
-        .expect("auth available");
+    let auth = super::load_auth(
+        codex_home.path(),
+        false,
+        AuthCredentialsStoreMode::File,
+        None,
+    )
+    .expect("load auth")
+    .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Unknown));
 }
@@ -491,9 +573,14 @@ fn missing_plan_type_maps_to_unknown() {
     )
     .expect("failed to write auth file");
 
-    let auth = super::load_auth(codex_home.path(), false, AuthCredentialsStoreMode::File)
-        .expect("load auth")
-        .expect("auth available");
+    let auth = super::load_auth(
+        codex_home.path(),
+        false,
+        AuthCredentialsStoreMode::File,
+        None,
+    )
+    .expect("load auth")
+    .expect("auth available");
 
     pretty_assertions::assert_eq!(auth.account_plan_type(), Some(AccountPlanType::Unknown));
 }

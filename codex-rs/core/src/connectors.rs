@@ -495,8 +495,9 @@ async fn chatgpt_get_request_with_token<T: DeserializeOwned>(
 }
 
 fn auth_manager_from_config(config: &Config) -> std::sync::Arc<AuthManager> {
-    AuthManager::shared(
+    AuthManager::shared_with_auth_json_path(
         config.codex_home.clone(),
+        config.cli_auth_json_path.clone(),
         /*enable_codex_api_key_env*/ false,
         config.cli_auth_credentials_store_mode,
     )

@@ -23,6 +23,7 @@ pub use crate::auth::storage::AuthCredentialsStoreMode;
 pub use crate::auth::storage::AuthDotJson;
 use crate::auth::storage::AuthStorageBackend;
 use crate::auth::storage::create_auth_storage;
+use crate::auth::storage::create_auth_storage_with_auth_file;
 use crate::auth::util::try_parse_error_message;
 use crate::default_client::create_client;
 use crate::token_data::KnownPlan as InternalKnownPlan;
@@ -139,6 +140,7 @@ impl CodexAuth {
         codex_home: &Path,
         auth_dot_json: AuthDotJson,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
+        auth_json_path: Option<&Path>,
     ) -> std::io::Result<Self> {
         let auth_mode = auth_dot_json.resolved_mode();
         let client = create_client();
@@ -157,7 +159,11 @@ impl CodexAuth {
 
         match auth_mode {
             ApiAuthMode::Chatgpt => {
-                let storage = create_auth_storage(codex_home.to_path_buf(), storage_mode);
+                let storage = create_auth_storage_with_auth_file(
+                    codex_home.to_path_buf(),
+                    storage_mode,
+                    auth_json_path.map(Path::to_path_buf),
+                );
                 Ok(Self::Chatgpt(ChatgptAuth { state, storage }))
             }
             ApiAuthMode::ChatgptAuthTokens => {
@@ -175,6 +181,32 @@ impl CodexAuth {
             codex_home,
             /*enable_codex_api_key_env*/ false,
             auth_credentials_store_mode,
+            /*auth_json_path*/ None,
+        )
+    }
+
+    /// Load auth from an explicit `auth.json` path.
+    ///
+    /// The file must be named `auth.json`; its parent directory is used as the
+    /// storage root for any follow-on persistence behavior.
+    pub fn from_auth_json_file(auth_json: &Path) -> std::io::Result<Self> {
+        if auth_json.file_name().and_then(|name| name.to_str()) != Some("auth.json") {
+            return Err(std::io::Error::other(
+                "`auth_json` must point to a file named `auth.json`",
+            ));
+        }
+
+        let codex_home = auth_json.parent().ok_or_else(|| {
+            std::io::Error::other("failed to resolve parent directory for auth.json")
+        })?;
+        let auth_dot_json =
+            load_auth_dot_json_from_file(auth_json, AuthCredentialsStoreMode::File)?
+                .ok_or_else(|| std::io::Error::other("auth.json did not contain credentials"))?;
+        Self::from_auth_dot_json(
+            codex_home,
+            auth_dot_json,
+            AuthCredentialsStoreMode::File,
+            Some(auth_json),
         )
     }
 
@@ -374,6 +406,19 @@ pub fn logout(
     storage.delete()
 }
 
+pub fn logout_from_auth_file(
+    codex_home: &Path,
+    auth_json: &Path,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+) -> std::io::Result<bool> {
+    let storage = create_auth_storage_with_auth_file(
+        codex_home.to_path_buf(),
+        effective_auth_credentials_store_mode(auth_credentials_store_mode, Some(auth_json)),
+        Some(auth_json.to_path_buf()),
+    );
+    storage.delete()
+}
+
 /// Writes an `auth.json` that contains only the API key.
 pub fn login_with_api_key(
     codex_home: &Path,
@@ -418,6 +463,20 @@ pub fn save_auth(
     storage.save(auth)
 }
 
+pub fn save_auth_to_file(
+    codex_home: &Path,
+    auth_json: &Path,
+    auth: &AuthDotJson,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+) -> std::io::Result<()> {
+    let storage = create_auth_storage_with_auth_file(
+        codex_home.to_path_buf(),
+        effective_auth_credentials_store_mode(auth_credentials_store_mode, Some(auth_json)),
+        Some(auth_json.to_path_buf()),
+    );
+    storage.save(auth)
+}
+
 /// Load CLI auth data using the configured credential store backend.
 /// Returns `None` when no credentials are stored. This function is
 /// provided only for tests. Production code should not directly load
@@ -431,9 +490,25 @@ pub fn load_auth_dot_json(
     storage.load()
 }
 
+pub fn load_auth_dot_json_from_file(
+    auth_json: &Path,
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+) -> std::io::Result<Option<AuthDotJson>> {
+    let codex_home = auth_json
+        .parent()
+        .ok_or_else(|| std::io::Error::other("failed to resolve parent directory for auth.json"))?;
+    let storage = create_auth_storage_with_auth_file(
+        codex_home.to_path_buf(),
+        effective_auth_credentials_store_mode(auth_credentials_store_mode, Some(auth_json)),
+        Some(auth_json.to_path_buf()),
+    );
+    storage.load()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
     pub codex_home: PathBuf,
+    pub auth_json_path: Option<PathBuf>,
     pub auth_credentials_store_mode: AuthCredentialsStoreMode,
     pub forced_login_method: Option<ForcedLoginMethod>,
     pub forced_chatgpt_workspace_id: Option<String>,
@@ -444,6 +519,7 @@ pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
         &config.codex_home,
         /*enable_codex_api_key_env*/ true,
         config.auth_credentials_store_mode,
+        config.auth_json_path.as_deref(),
     )?
     else {
         return Ok(());
@@ -468,6 +544,7 @@ pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
         if let Some(message) = method_violation {
             return logout_with_message(
                 &config.codex_home,
+                config.auth_json_path.as_deref(),
                 message,
                 config.auth_credentials_store_mode,
             );
@@ -484,6 +561,7 @@ pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
             Err(err) => {
                 return logout_with_message(
                     &config.codex_home,
+                    config.auth_json_path.as_deref(),
                     format!(
                         "Failed to load ChatGPT credentials while enforcing workspace restrictions: {err}. Logging out."
                     ),
@@ -505,6 +583,7 @@ pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
             };
             return logout_with_message(
                 &config.codex_home,
+                config.auth_json_path.as_deref(),
                 message,
                 config.auth_credentials_store_mode,
             );
@@ -516,12 +595,13 @@ pub fn enforce_login_restrictions(config: &AuthConfig) -> std::io::Result<()> {
 
 fn logout_with_message(
     codex_home: &Path,
+    auth_json_path: Option<&Path>,
     message: String,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
 ) -> std::io::Result<()> {
     // External auth tokens live in the ephemeral store, but persistent auth may still exist
     // from earlier logins. Clear both so a forced logout truly removes all active auth.
-    let removal_result = logout_all_stores(codex_home, auth_credentials_store_mode);
+    let removal_result = logout_all_stores(codex_home, auth_json_path, auth_credentials_store_mode);
     let error_message = match removal_result {
         Ok(_) => message,
         Err(err) => format!("{message}. Failed to remove auth.json: {err}"),
@@ -531,23 +611,43 @@ fn logout_with_message(
 
 fn logout_all_stores(
     codex_home: &Path,
+    auth_json_path: Option<&Path>,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
 ) -> std::io::Result<bool> {
     if auth_credentials_store_mode == AuthCredentialsStoreMode::Ephemeral {
         return logout(codex_home, AuthCredentialsStoreMode::Ephemeral);
     }
     let removed_ephemeral = logout(codex_home, AuthCredentialsStoreMode::Ephemeral)?;
-    let removed_managed = logout(codex_home, auth_credentials_store_mode)?;
+    let removed_managed = match auth_json_path {
+        Some(auth_json_path) => {
+            logout_from_auth_file(codex_home, auth_json_path, auth_credentials_store_mode)?
+        }
+        None => logout(codex_home, auth_credentials_store_mode)?,
+    };
     Ok(removed_ephemeral || removed_managed)
+}
+
+fn effective_auth_credentials_store_mode(
+    auth_credentials_store_mode: AuthCredentialsStoreMode,
+    auth_json_path: Option<&Path>,
+) -> AuthCredentialsStoreMode {
+    if auth_json_path.is_some() {
+        AuthCredentialsStoreMode::File
+    } else {
+        auth_credentials_store_mode
+    }
 }
 
 fn load_auth(
     codex_home: &Path,
     enable_codex_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
+    auth_json_path: Option<&Path>,
 ) -> std::io::Result<Option<CodexAuth>> {
+    let auth_credentials_store_mode =
+        effective_auth_credentials_store_mode(auth_credentials_store_mode, auth_json_path);
     let build_auth = |auth_dot_json: AuthDotJson, storage_mode| {
-        CodexAuth::from_auth_dot_json(codex_home, auth_dot_json, storage_mode)
+        CodexAuth::from_auth_dot_json(codex_home, auth_dot_json, storage_mode, auth_json_path)
     };
 
     // API key via env var takes precedence over any other auth method.
@@ -572,7 +672,11 @@ fn load_auth(
     }
 
     // Fall back to the configured persistent store (file/keyring/auto) for managed auth.
-    let storage = create_auth_storage(codex_home.to_path_buf(), auth_credentials_store_mode);
+    let storage = create_auth_storage_with_auth_file(
+        codex_home.to_path_buf(),
+        auth_credentials_store_mode,
+        auth_json_path.map(Path::to_path_buf),
+    );
     let auth_dot_json = match storage.load()? {
         Some(auth) => auth,
         None => return Ok(None),
@@ -1035,6 +1139,7 @@ impl UnauthorizedRecovery {
 #[derive(Debug)]
 pub struct AuthManager {
     codex_home: PathBuf,
+    auth_json_path: Option<PathBuf>,
     inner: RwLock<CachedAuth>,
     enable_codex_api_key_env: bool,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
@@ -1052,15 +1157,31 @@ impl AuthManager {
         enable_codex_api_key_env: bool,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
     ) -> Self {
+        Self::new_with_auth_json_path(
+            codex_home,
+            /*auth_json_path*/ None,
+            enable_codex_api_key_env,
+            auth_credentials_store_mode,
+        )
+    }
+
+    pub fn new_with_auth_json_path(
+        codex_home: PathBuf,
+        auth_json_path: Option<PathBuf>,
+        enable_codex_api_key_env: bool,
+        auth_credentials_store_mode: AuthCredentialsStoreMode,
+    ) -> Self {
         let managed_auth = load_auth(
             &codex_home,
             enable_codex_api_key_env,
             auth_credentials_store_mode,
+            auth_json_path.as_deref(),
         )
         .ok()
         .flatten();
         Self {
             codex_home,
+            auth_json_path,
             inner: RwLock::new(CachedAuth {
                 auth: managed_auth,
                 external_refresher: None,
@@ -1083,6 +1204,7 @@ impl AuthManager {
 
         Arc::new(Self {
             codex_home: PathBuf::from("non-existent"),
+            auth_json_path: None,
             inner: RwLock::new(cached),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
@@ -1100,6 +1222,7 @@ impl AuthManager {
         };
         Arc::new(Self {
             codex_home,
+            auth_json_path: None,
             inner: RwLock::new(cached),
             enable_codex_api_key_env: false,
             auth_credentials_store_mode: AuthCredentialsStoreMode::File,
@@ -1224,6 +1347,7 @@ impl AuthManager {
             &self.codex_home,
             self.enable_codex_api_key_env,
             self.auth_credentials_store_mode,
+            self.auth_json_path.as_deref(),
         )
         .ok()
         .flatten()
@@ -1295,8 +1419,23 @@ impl AuthManager {
         enable_codex_api_key_env: bool,
         auth_credentials_store_mode: AuthCredentialsStoreMode,
     ) -> Arc<Self> {
-        Arc::new(Self::new(
+        Self::shared_with_auth_json_path(
             codex_home,
+            /*auth_json_path*/ None,
+            enable_codex_api_key_env,
+            auth_credentials_store_mode,
+        )
+    }
+
+    pub fn shared_with_auth_json_path(
+        codex_home: PathBuf,
+        auth_json_path: Option<PathBuf>,
+        enable_codex_api_key_env: bool,
+        auth_credentials_store_mode: AuthCredentialsStoreMode,
+    ) -> Arc<Self> {
+        Arc::new(Self::new_with_auth_json_path(
+            codex_home,
+            auth_json_path,
             enable_codex_api_key_env,
             auth_credentials_store_mode,
         ))
@@ -1387,7 +1526,11 @@ impl AuthManager {
     /// reloads the in‑memory auth cache so callers immediately observe the
     /// unauthenticated state.
     pub fn logout(&self) -> std::io::Result<bool> {
-        let removed = logout_all_stores(&self.codex_home, self.auth_credentials_store_mode)?;
+        let removed = logout_all_stores(
+            &self.codex_home,
+            self.auth_json_path.as_deref(),
+            self.auth_credentials_store_mode,
+        )?;
         // Always reload to clear any cached auth (even if file absent).
         self.reload();
         Ok(removed)

@@ -395,8 +395,9 @@ pub async fn run_main_with_transport(
                 }
             }
 
-            let auth_manager = AuthManager::shared(
+            let auth_manager = AuthManager::shared_with_auth_json_path(
                 config.codex_home.clone(),
+                config.cli_auth_json_path.clone(),
                 /*enable_codex_api_key_env*/ false,
                 config.cli_auth_credentials_store_mode,
             );

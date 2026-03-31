@@ -722,12 +722,14 @@ pub fn cloud_requirements_loader(
 
 pub fn cloud_requirements_loader_for_storage(
     codex_home: PathBuf,
+    auth_json_path: Option<PathBuf>,
     enable_codex_api_key_env: bool,
     credentials_store_mode: AuthCredentialsStoreMode,
     chatgpt_base_url: String,
 ) -> CloudRequirementsLoader {
-    let auth_manager = AuthManager::shared(
+    let auth_manager = AuthManager::shared_with_auth_json_path(
         codex_home.clone(),
+        auth_json_path,
         enable_codex_api_key_env,
         credentials_store_mode,
     );

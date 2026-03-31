@@ -1,10 +1,11 @@
 use codex_core::AuthManager;
+use codex_core::token_data::TokenData;
 use std::path::Path;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::sync::RwLock;
 
 use codex_core::auth::AuthCredentialsStoreMode;
-use codex_core::token_data::TokenData;
 
 static CHATGPT_TOKEN: LazyLock<RwLock<Option<TokenData>>> = LazyLock::new(|| RwLock::new(None));
 
@@ -21,10 +22,12 @@ pub fn set_chatgpt_token_data(value: TokenData) {
 /// Initialize the ChatGPT token from auth.json file
 pub async fn init_chatgpt_token_from_auth(
     codex_home: &Path,
+    auth_json_path: Option<&Path>,
     auth_credentials_store_mode: AuthCredentialsStoreMode,
 ) -> std::io::Result<()> {
-    let auth_manager = AuthManager::new(
+    let auth_manager = AuthManager::new_with_auth_json_path(
         codex_home.to_path_buf(),
+        auth_json_path.map(PathBuf::from),
         /*enable_codex_api_key_env*/ false,
         auth_credentials_store_mode,
     );

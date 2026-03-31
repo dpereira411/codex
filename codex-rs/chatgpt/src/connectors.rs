@@ -27,8 +27,9 @@ use codex_core::plugins::PluginsManager;
 const DIRECTORY_CONNECTORS_TIMEOUT: Duration = Duration::from_secs(60);
 
 async fn apps_enabled(config: &Config) -> bool {
-    let auth_manager = AuthManager::shared(
+    let auth_manager = AuthManager::shared_with_auth_json_path(
         config.codex_home.clone(),
+        config.cli_auth_json_path.clone(),
         /*enable_codex_api_key_env*/ false,
         config.cli_auth_credentials_store_mode,
     );
@@ -61,9 +62,13 @@ pub async fn list_cached_all_connectors(config: &Config) -> Option<Vec<AppInfo>>
         return Some(Vec::new());
     }
 
-    if init_chatgpt_token_from_auth(&config.codex_home, config.cli_auth_credentials_store_mode)
-        .await
-        .is_err()
+    if init_chatgpt_token_from_auth(
+        &config.codex_home,
+        config.cli_auth_json_path.as_deref(),
+        config.cli_auth_credentials_store_mode,
+    )
+    .await
+    .is_err()
     {
         return None;
     }
@@ -82,8 +87,12 @@ pub async fn list_all_connectors_with_options(
     if !apps_enabled(config).await {
         return Ok(Vec::new());
     }
-    init_chatgpt_token_from_auth(&config.codex_home, config.cli_auth_credentials_store_mode)
-        .await?;
+    init_chatgpt_token_from_auth(
+        &config.codex_home,
+        config.cli_auth_json_path.as_deref(),
+        config.cli_auth_credentials_store_mode,
+    )
+    .await?;
 
     let token_data =
         get_chatgpt_token_data().ok_or_else(|| anyhow::anyhow!("ChatGPT token not available"))?;

@@ -102,6 +102,10 @@ pub struct Cli {
     #[arg(long = "add-dir", value_name = "DIR", value_hint = ValueHint::DirPath)]
     pub add_dir: Vec<PathBuf>,
 
+    /// Load CLI auth from an explicit auth.json file instead of CODEX_HOME/auth.json.
+    #[arg(long = "auth-json", value_name = "FILE")]
+    pub auth_json: Option<PathBuf>,
+
     /// Disable alternate screen mode
     ///
     /// Runs the TUI in inline mode, preserving terminal scrollback history. This is useful

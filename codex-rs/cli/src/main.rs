@@ -1290,6 +1290,7 @@ fn into_app_server_tui_cli(cli: TuiCli) -> codex_tui_app_server::Cli {
         cwd: cli.cwd,
         web_search: cli.web_search,
         add_dir: cli.add_dir,
+        auth_json: cli.auth_json,
         no_alt_screen: cli.no_alt_screen,
         config_overrides: cli.config_overrides,
     }
@@ -1425,6 +1426,9 @@ fn merge_interactive_cli_flags(interactive: &mut TuiCli, subcommand_cli: TuiCli)
     }
     if !subcommand_cli.add_dir.is_empty() {
         interactive.add_dir.extend(subcommand_cli.add_dir);
+    }
+    if let Some(auth_json) = subcommand_cli.auth_json {
+        interactive.auth_json = Some(auth_json);
     }
     if let Some(prompt) = subcommand_cli.prompt {
         // Normalize CRLF/CR to LF so CLI-provided text can't leak `\r` into TUI state.
