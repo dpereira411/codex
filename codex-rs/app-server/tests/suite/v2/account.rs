@@ -200,6 +200,7 @@ async fn logout_account_removes_auth_and_notifies() -> Result<()> {
     let get_id = mcp
         .send_get_account_request(GetAccountParams {
             refresh_token: false,
+            reload_from_disk: false,
         })
         .await?;
     let get_resp: JSONRPCResponse = timeout(
@@ -266,6 +267,7 @@ async fn set_auth_token_updates_account_and_notifies() -> Result<()> {
     let get_id = mcp
         .send_get_account_request(GetAccountParams {
             refresh_token: false,
+            reload_from_disk: false,
         })
         .await?;
     let get_resp: JSONRPCResponse = timeout(
@@ -333,6 +335,7 @@ async fn account_read_refresh_token_is_noop_in_external_mode() -> Result<()> {
     let get_id = mcp
         .send_get_account_request(GetAccountParams {
             refresh_token: true,
+            reload_from_disk: false,
         })
         .await?;
     let get_resp: JSONRPCResponse = timeout(
@@ -1452,6 +1455,7 @@ async fn get_account_no_auth() -> Result<()> {
 
     let params = GetAccountParams {
         refresh_token: false,
+        reload_from_disk: false,
     };
     let request_id = mcp.send_get_account_request(params).await?;
 
@@ -1493,6 +1497,7 @@ async fn get_account_with_api_key() -> Result<()> {
 
     let params = GetAccountParams {
         refresh_token: false,
+        reload_from_disk: false,
     };
     let request_id = mcp.send_get_account_request(params).await?;
 
@@ -1512,6 +1517,63 @@ async fn get_account_with_api_key() -> Result<()> {
 }
 
 #[tokio::test]
+async fn get_account_reload_from_disk_picks_up_auth_json_changes() -> Result<()> {
+    let codex_home = TempDir::new()?;
+    create_config_toml(
+        codex_home.path(),
+        CreateConfigTomlParams {
+            requires_openai_auth: Some(true),
+            ..Default::default()
+        },
+    )?;
+
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let before_request_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+            reload_from_disk: false,
+        })
+        .await?;
+    let before_resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(before_request_id)),
+    )
+    .await??;
+    let before: GetAccountResponse = to_response(before_resp)?;
+    assert_eq!(before.account, None);
+
+    login_with_api_key(
+        codex_home.path(),
+        "sk-test-key",
+        AuthCredentialsStoreMode::File,
+    )?;
+
+    let request_id = mcp
+        .send_get_account_request(GetAccountParams {
+            refresh_token: false,
+            reload_from_disk: true,
+        })
+        .await?;
+    let resp: JSONRPCResponse = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let received: GetAccountResponse = to_response(resp)?;
+
+    assert_eq!(
+        received,
+        GetAccountResponse {
+            account: Some(Account::ApiKey {}),
+            requires_openai_auth: true,
+        }
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn get_account_when_auth_not_required() -> Result<()> {
     let codex_home = TempDir::new()?;
     create_config_toml(
@@ -1527,6 +1589,7 @@ async fn get_account_when_auth_not_required() -> Result<()> {
 
     let params = GetAccountParams {
         refresh_token: false,
+        reload_from_disk: false,
     };
     let request_id = mcp.send_get_account_request(params).await?;
 
@@ -1568,6 +1631,7 @@ async fn get_account_with_chatgpt() -> Result<()> {
 
     let params = GetAccountParams {
         refresh_token: false,
+        reload_from_disk: false,
     };
     let request_id = mcp.send_get_account_request(params).await?;
 
@@ -1610,6 +1674,7 @@ async fn get_account_with_chatgpt_missing_plan_claim_returns_unknown() -> Result
 
     let params = GetAccountParams {
         refresh_token: false,
+        reload_from_disk: false,
     };
     let request_id = mcp.send_get_account_request(params).await?;
 

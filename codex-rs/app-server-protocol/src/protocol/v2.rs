@@ -1725,8 +1725,12 @@ pub struct GetAccountParams {
     /// In managed auth mode this triggers the normal refresh-token flow. In
     /// external auth mode this flag is ignored. Clients should refresh tokens
     /// themselves and call `account/login/start` with `chatgptAuthTokens`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refresh_token: bool,
+
+    /// When `true`, reloads auth state from storage before returning.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reload_from_disk: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, TS)]

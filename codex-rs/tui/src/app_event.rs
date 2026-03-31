@@ -176,6 +176,14 @@ pub(crate) enum AppEvent {
         cwd: PathBuf,
     },
 
+    /// Reload auth state from disk through app-server.
+    ReloadAuthFromDisk,
+
+    /// Result of reloading auth state from disk.
+    ReloadAuthFromDiskLoaded {
+        result: Result<codex_app_server_protocol::GetAccountResponse, String>,
+    },
+
     /// Result of fetching plugin marketplace state.
     PluginsLoaded {
         cwd: PathBuf,

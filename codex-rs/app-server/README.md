@@ -1313,7 +1313,7 @@ Codex supports these authentication modes. The current mode is surfaced in `acco
 
 ### API Overview
 
-- `account/read` — fetch current account info; optionally refresh tokens.
+- `account/read` — fetch current account info; optionally refresh tokens or reload auth from disk.
 - `account/login/start` — begin login (`apiKey`, `chatgpt`, `chatgptDeviceCode`).
 - `account/login/completed` (notify) — emitted when a login attempt finishes (success or error).
 - `account/login/cancel` — cancel a pending managed ChatGPT login by `loginId`.
@@ -1329,7 +1329,7 @@ Codex supports these authentication modes. The current mode is surfaced in `acco
 Request:
 
 ```json
-{ "method": "account/read", "id": 1, "params": { "refreshToken": false } }
+{ "method": "account/read", "id": 1, "params": { "refreshToken": false, "reloadFromDisk": false } }
 ```
 
 Response examples:
@@ -1344,6 +1344,7 @@ Response examples:
 Field notes:
 
 - `refreshToken` (bool): set `true` to force a token refresh.
+- `reloadFromDisk` (bool): set `true` to reload `auth.json` before reading account state.
 - `requiresOpenaiAuth` reflects the active provider; when `false`, Codex can run without OpenAI credentials.
 
 ### 2) Log in with an API key

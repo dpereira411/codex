@@ -43,6 +43,7 @@ use crate::read_session_model;
 use crate::render::highlight::highlight_bash_to_lines;
 use crate::render::renderable::Renderable;
 use crate::resume_picker::SessionSelection;
+use crate::status::StatusAccountDisplay;
 #[cfg(test)]
 use crate::test_support::PathBufExt;
 use crate::tui;
@@ -52,9 +53,12 @@ use crate::version::CODEX_CLI_VERSION;
 use codex_ansi_escape::ansi_escape_line;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_client::TypedRequestError;
+use codex_app_server_protocol::Account;
 use codex_app_server_protocol::ClientRequest;
 use codex_app_server_protocol::CodexErrorInfo as AppServerCodexErrorInfo;
 use codex_app_server_protocol::ConfigLayerSource;
+use codex_app_server_protocol::GetAccountParams;
+use codex_app_server_protocol::GetAccountResponse;
 use codex_app_server_protocol::ListMcpServerStatusParams;
 use codex_app_server_protocol::ListMcpServerStatusResponse;
 use codex_app_server_protocol::McpServerStatus;
@@ -1872,6 +1876,24 @@ impl App {
                 .await
                 .map_err(|err| err.to_string());
             app_event_tx.send(AppEvent::PluginsLoaded { cwd, result });
+        });
+    }
+
+    fn reload_auth_from_disk(&mut self, app_server: &AppServerSession) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result: Result<GetAccountResponse, String> = request_handle
+                .request_typed(ClientRequest::GetAccount {
+                    request_id: RequestId::String(format!("reload-auth-{}", Uuid::new_v4())),
+                    params: GetAccountParams {
+                        refresh_token: false,
+                        reload_from_disk: true,
+                    },
+                })
+                .await
+                .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::ReloadAuthFromDiskLoaded { result });
         });
     }
 
@@ -4157,6 +4179,41 @@ impl App {
             AppEvent::PluginsLoaded { cwd, result } => {
                 self.chat_widget.on_plugins_loaded(cwd, result);
             }
+            AppEvent::ReloadAuthFromDisk => {
+                self.reload_auth_from_disk(app_server);
+            }
+            AppEvent::ReloadAuthFromDiskLoaded { result } => match result {
+                Ok(response) => {
+                    let (status_account_display, plan_type, has_chatgpt_account) =
+                        match response.account {
+                            Some(Account::ApiKey {}) => {
+                                (Some(StatusAccountDisplay::ApiKey), None, false)
+                            }
+                            Some(Account::Chatgpt { email, plan_type }) => (
+                                Some(StatusAccountDisplay::ChatGpt {
+                                    email: Some(email),
+                                    plan: Some(crate::status::plan_type_display_name(plan_type)),
+                                }),
+                                Some(plan_type),
+                                true,
+                            ),
+                            None => (None, None, false),
+                        };
+                    self.chat_widget.update_account_state(
+                        status_account_display,
+                        plan_type,
+                        has_chatgpt_account,
+                    );
+                    self.chat_widget.add_info_message(
+                        "Reloaded auth from disk.".to_string(),
+                        /*hint*/ None,
+                    );
+                }
+                Err(err) => {
+                    self.chat_widget
+                        .add_error_message(format!("Failed to reload auth from disk: {err}"));
+                }
+            },
             AppEvent::FetchPluginDetail { cwd, params } => {
                 self.fetch_plugin_detail(app_server, cwd, params);
             }

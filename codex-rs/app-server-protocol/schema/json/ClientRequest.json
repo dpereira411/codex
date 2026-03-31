@@ -943,8 +943,11 @@
     "GetAccountParams": {
       "properties": {
         "refreshToken": {
-          "default": false,
           "description": "When `true`, requests a proactive token refresh before returning.\n\nIn managed auth mode this triggers the normal refresh-token flow. In external auth mode this flag is ignored. Clients should refresh tokens themselves and call `account/login/start` with `chatgptAuthTokens`.",
+          "type": "boolean"
+        },
+        "reloadFromDisk": {
+          "description": "When `true`, reloads auth state from storage before returning.",
           "type": "boolean"
         }
       },

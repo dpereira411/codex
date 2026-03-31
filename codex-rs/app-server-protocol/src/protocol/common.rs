@@ -1502,15 +1502,14 @@ mod tests {
             request_id: RequestId::Integer(6),
             params: v2::GetAccountParams {
                 refresh_token: false,
+                reload_from_disk: false,
             },
         };
         assert_eq!(
             json!({
                 "method": "account/read",
                 "id": 6,
-                "params": {
-                    "refreshToken": false
-                }
+                "params": {}
             }),
             serde_json::to_value(&request)?,
         );

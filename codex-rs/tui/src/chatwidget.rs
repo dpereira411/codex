@@ -5378,6 +5378,9 @@ impl ChatWidget {
             SlashCommand::Plugins => {
                 self.add_plugins_output();
             }
+            SlashCommand::ReloadAuth => {
+                self.app_event_tx.send(AppEvent::ReloadAuthFromDisk);
+            }
             SlashCommand::Rollout => {
                 if let Some(path) = self.rollout_path() {
                     self.add_info_message(

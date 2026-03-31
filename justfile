@@ -41,6 +41,10 @@ clippy *args:
 install:
     rustup show active-toolchain
     cargo fetch
+    cargo build --release -p codex-cli --bin codex
+    mkdir -p "${CARGO_HOME:-$HOME/.cargo}/bin"
+    install -m 755 ./target/release/codex "${CARGO_HOME:-$HOME/.cargo}/bin/codex-dev"
+    @echo "Installed codex-dev to ${CARGO_HOME:-$HOME/.cargo}/bin/codex-dev"
 
 # Run `cargo nextest` since it's faster than `cargo test`, though including
 # --no-fail-fast is important to ensure all tests are run.
